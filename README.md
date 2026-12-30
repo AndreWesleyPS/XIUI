@@ -3,6 +3,25 @@
 
 A modern UI replacement addon for Final Fantasy XI (Ashita v4). XIUI replaces the default HUD elements with clean, customizable alternatives — all configurable in-game via `/xiui`.
 
+## This fork
+
+[tirem/XIUI](https://github.com/tirem/XIUI) 1.8.5, changed by AndreWesleyPS (December 2026) for playing with a
+controller on XI on Anything. All the rest is XIUI, by tirem and its contributors.
+
+- **Satchel with the controller** (L2 + Create), with the look of the menus of the game.
+- **Equipment window** (R2 + Create): your character in the middle and the gear around, with **gear sets**.
+- **Bridge for the [Skill Book](https://github.com/AndreWesleyPS/ffxi-skillbook)** add-on, to pin skills on the hotbar.
+- Smaller changes: XIUI draws under the [Journal](https://github.com/AndreWesleyPS/ffxi-journal), L2 and R2 of the
+  DualSense work on XI on Anything, R1 no longer cycles palettes, and an item already in the treasure pool is not
+  announced again.
+
+The equipment window and the gear sets follow ideas and requests of [XI:HQ](https://github.com/NaturalGhast/xihq) by
+NaturalGhast, and the character picture follows [xi-model-viewer](https://github.com/vekien/xi-model-viewer) by vekien,
+both GPL-3.0.
+
+To install, download this repository (**Code > Download ZIP**) and copy the files of the `XIUI` folder over your XIUI
+1.8.5 in `Ashita\addons\`. The releases linked below are the ones of the original XIUI, without these changes.
+
 ## Features
 
 - **Player Bar** — HP, MP, TP with job and level display

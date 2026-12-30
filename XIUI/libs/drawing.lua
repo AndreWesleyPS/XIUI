@@ -176,6 +176,15 @@ function M.SetOverlayBlocker(key, active)
     overlayBlockers[key] = active and true or nil;
 end
 
+-- FFXI Journal (another addon) says when it opens and closes: XIUI goes under it. (XI on Anything)
+if ashita ~= nil and ashita.events ~= nil then
+    ashita.events.register('plugin_event', 'xiui_journal_overlay_cb', function (e)
+        if e.name == 'ffxi_journal_open' then
+            M.SetOverlayBlocker('ffxi_journal', tostring(e.data):sub(1, 1) == '1');
+        end
+    end);
+end
+
 -- Background list while config or a registered window is open (so those stay on top),
 -- foreground otherwise. Note: showConfig is a global from XIUI.lua.
 function M.GetUIDrawList()

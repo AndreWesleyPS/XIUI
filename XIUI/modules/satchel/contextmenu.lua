@@ -6,6 +6,9 @@ function contextmenu.create(ctx)
     local items = ctx.items
     local packets = ctx.packets
     local on_sort = ctx.on_sort
+    local move_targets = ctx.move_targets -- pad: the bags an item can go to
+    local on_move = ctx.on_move
+    local pad = require('modules.satchel.pad')
     local components = require('config.components')
     local slider_gold = components.TAB_STYLE.gold
     local slider_gold_dark = components.TAB_STYLE.goldDark
@@ -74,7 +77,12 @@ function contextmenu.create(ctx)
             end
         end
 
+        -- pad
+        pad.PlaceBySlot()
+
         if imgui.BeginPopup('##satchel_ctx') then
+            pad.Begin('menu')
+            if pad.Cancelled() then imgui.CloseCurrentPopup() end
             if slot and slot.id and slot.id > 0 then
                 local visual_only_slot = HzLimitedMode
                     or slot.read_only
@@ -82,7 +90,7 @@ function contextmenu.create(ctx)
                     or slot.slip_view
 
                 if visual_only_slot then
-                    if on_sort and imgui.MenuItem('Sort Bag') then
+                    if on_sort and pad.MenuItem('Sort Bag') then
                         on_sort(slot)
                         imgui.CloseCurrentPopup()
                     end
@@ -93,7 +101,7 @@ function contextmenu.create(ctx)
                             if action.separator then
                                 imgui.Separator()
                             elseif action.enabled then
-                                if imgui.MenuItem(action.label) then
+                                if pad.MenuItem(action.label) then
                                     if action.command then
                                         local cm = AshitaCore:GetChatManager()
                                         if cm then cm:QueueCommand(1, action.command) end
@@ -123,15 +131,28 @@ function contextmenu.create(ctx)
                         end
                     end
 
+                    -- pad: what the mouse does by dragging.
+                    local targets = pad.active and move_targets and move_targets(slot) or {}
+                    if #targets > 0 then
+                        imgui.Separator()
+                        for _, target in ipairs(targets) do
+                            if pad.MenuItem('Move to ' .. target.label) then
+                                on_move(slot, target.id)
+                                imgui.CloseCurrentPopup()
+                            end
+                        end
+                    end
+
                     if on_sort then
                         imgui.Separator()
-                        if imgui.MenuItem('Sort Bag') then
+                        if pad.MenuItem('Sort Bag') then
                             on_sort(slot)
                             imgui.CloseCurrentPopup()
                         end
                     end
                 end
             end
+            pad.EndMenu()
             imgui.EndPopup()
         end
 
@@ -141,6 +162,7 @@ function contextmenu.create(ctx)
 
         if imgui.BeginPopupModal('##satchel_bazaar', nil, ImGuiWindowFlags_AlwaysAutoResize or 0) then
             local bd = satchel.bazaar_dialog
+            pad.Begin('bazaar')
             if bd.slot and bd.slot.id and bd.slot.id > 0 then
                 local name = items.get_item_name(bd.slot.id) or '?'
                 local header = bd.is_modify
@@ -150,12 +172,12 @@ function contextmenu.create(ctx)
                 imgui.Separator()
                 imgui.Text('Price (gil):')
                 imgui.InputInt('##bazaar_price', bd.price)
-                if bd.price[1] < 0 then bd.price[1] = 0 end
+                bd.price[1] = pad.Digits(bd.price[1], 999999999)
                 if bd.is_modify then
                     imgui.TextColored({ 0.6, 0.6, 0.6, 1.0 }, 'Set price to 0 to unlist.')
                 end
                 imgui.Separator()
-                if imgui.Button('OK', { 80, 0 }) then
+                if pad.Button('OK', { 80, 0 }, true) then
                     if not HzLimitedMode then
                         packets.send_bazaar_set_and_open(bd.slot.property_index, bd.price[1])
                         items.set_bazaar_pending(bd.slot, bd.price[1])
@@ -164,7 +186,7 @@ function contextmenu.create(ctx)
                     clear_bazaar_dialog()
                 end
                 imgui.SameLine(0, 8)
-                if imgui.Button('Cancel', { 80, 0 }) then
+                if imgui.Button('Cancel', { 80, 0 }) or pad.Cancelled() then
                     packets.send_bazaar_open()
                     imgui.CloseCurrentPopup()
                     clear_bazaar_dialog()
@@ -178,6 +200,7 @@ function contextmenu.create(ctx)
 
         if imgui.BeginPopupModal('##satchel_drop', nil, ImGuiWindowFlags_AlwaysAutoResize or 0) then
             local dd = satchel.drop_dialog
+            pad.Begin('drop')
             if dd.slot and dd.slot.id and dd.slot.id > 0 then
                 local name = items.get_item_name(dd.slot.id) or '?'
                 local count = math.max(1, math.floor(tonumber(dd.slot.count) or 1))
@@ -188,18 +211,24 @@ function contextmenu.create(ctx)
                     imgui.Text(('This will drop the full stack of %d.'):format(count))
                 end
                 imgui.Separator()
-                if imgui.Button('Drop', { 80, 0 }) then
-                    if not HzLimitedMode then
+                if pad.Button('Drop', { 80, 0 }) then
+                    -- The bag may have been rearranged while asking: only the item that was named is dropped.
+                    local inv = AshitaCore:GetMemoryManager():GetInventory()
+                    local there = inv and inv:GetContainerItem(dd.slot.container_id or 0, dd.slot.property_index or 0)
+                    if not there or there.Id ~= dd.slot.id then
+                        print('[XIUI Satchel] The bag changed: nothing was dropped.')
+                    elseif not HzLimitedMode then
                         packets.send_drop_packet(dd.slot)
                     end
                     imgui.CloseCurrentPopup()
                     clear_slot_dialog(satchel.drop_dialog)
                 end
                 imgui.SameLine(0, 8)
-                if imgui.Button('Cancel', { 80, 0 }) then
+                if pad.Button('Cancel', { 80, 0 }, true) or pad.Cancelled() then
                     imgui.CloseCurrentPopup()
                     clear_slot_dialog(satchel.drop_dialog)
                 end
+                pad.EndButtons()
             else
                 imgui.CloseCurrentPopup()
                 clear_slot_dialog(satchel.drop_dialog)
@@ -209,6 +238,7 @@ function contextmenu.create(ctx)
 
         if imgui.BeginPopupModal('##satchel_split', nil, ImGuiWindowFlags_AlwaysAutoResize or 0) then
             local sd = satchel.split_dialog
+            pad.Begin('split')
             if sd.slot and sd.slot.id and sd.slot.id > 0 then
                 local name = items.get_item_name(sd.slot.id) or '?'
                 local stack_size = tonumber(sd.slot.count) or 1
@@ -216,6 +246,7 @@ function contextmenu.create(ctx)
                 imgui.Text(('Split "%s"  (stack of %d)'):format(name, stack_size))
                 imgui.Separator()
                 imgui.Text('Quantity to split off:')
+                sd.quantity[1] = pad.Quantity(sd.quantity[1], 1, max_qty)
                 imgui.PushStyleColor(ImGuiCol_SliderGrab, slider_gold)
                 imgui.PushStyleColor(ImGuiCol_SliderGrabActive, slider_gold_dark)
                 local slider_flags = ImGuiSliderFlags_AlwaysClamp or 0
@@ -238,7 +269,7 @@ function contextmenu.create(ctx)
                     end
                 end
                 imgui.Separator()
-                if imgui.Button('Split', { 80, 0 }) then
+                if pad.Button('Split', { 80, 0 }, true) then
                     if not HzLimitedMode then
                         packets.queue_split_command(sd.slot, sd.quantity[1])
                     end
@@ -246,7 +277,7 @@ function contextmenu.create(ctx)
                     clear_slot_dialog(satchel.split_dialog)
                 end
                 imgui.SameLine(0, 8)
-                if imgui.Button('Cancel', { 80, 0 }) then
+                if imgui.Button('Cancel', { 80, 0 }) or pad.Cancelled() then
                     imgui.CloseCurrentPopup()
                     clear_slot_dialog(satchel.split_dialog)
                 end

@@ -150,7 +150,7 @@ local function CreateDualSenseDevice()
         DisplayName = 'PlayStation (DualSense/DualShock)',
         Buttons = buttons,
         -- Track analog trigger intensity
-        HasAnalogTriggers = true,
+        HasAnalogTriggers = false, -- XI on Anything envia L2/R2 como botoes 54/55, sem a intensidade (era true)
         TriggerIntensityOffsets = {
             L2 = 12,
             R2 = 16,

@@ -508,7 +508,9 @@ local DPAD_DOWN_ANGLE = 18000;
 
 local function IsControllerPaletteCycleEnabled()
     local globalSettings = gConfig and gConfig.hotbarGlobal;
-    return globalSettings and globalSettings.paletteCycleControllerEnabled ~= false;
+    -- R1 is the game's own button for the chat window here: it no longer cycles palettes. L1 still can.
+    return globalSettings and globalSettings.paletteCycleControllerEnabled ~= false
+        and globalSettings.hotbarPaletteCycleButton ~= nil and globalSettings.hotbarPaletteCycleButton ~= 'R1';
 end
 
 -- When swapped, L1/R1 open the crossbar and L2/R2 are the palette cycle buttons.
@@ -667,7 +669,7 @@ function Controller.HandleXInputState(e)
 
     -- Check for palette cycling: configurable shoulder button + Dpad Up/Down
     local globalSettings = gConfig and gConfig.hotbarGlobal;
-    local paletteCycleEnabled = globalSettings and globalSettings.paletteCycleControllerEnabled ~= false;
+    local paletteCycleEnabled = IsControllerPaletteCycleEnabled();
 
     if paletteCycleEnabled then
         local dpadUp = bit.band(newPresses, xboxDevice.ButtonMasks.DPAD_UP) ~= 0;

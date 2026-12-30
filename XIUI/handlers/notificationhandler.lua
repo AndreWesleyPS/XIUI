@@ -552,7 +552,7 @@ function M.HandleTreasurePool(e)
     end
 
     -- Validate slot is within bounds (0-9)
-    if slot == nil or slot >= 10 then return end
+    if slot == nil or slot >= 10 or struct.unpack('B', e.data, 0x15 + 1) == 1 then return end -- (XI: Forever Offline) Entry 1 = an item already in the pool, sent again when the party changes: not a new drop
 
     -- Skip invalid item IDs
     if itemId == nil or itemId == 0 or itemId == 65535 then return end

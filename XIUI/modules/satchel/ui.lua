@@ -15,6 +15,8 @@ local satchelfonts = require('modules.satchel.satchelfontcore')
 
 local DISPLAY_SLOTS = containerlogic.DISPLAY_SLOTS
 
+local pad = require('modules.satchel.pad') -- pad: the controller
+
 local ui = {}
 
 local COLOR_SELECTED = { 0.957, 0.855, 0.592, 0.25 }
@@ -422,6 +424,47 @@ local function attach_grid_chrome(ctx)
     ctx.chrome = ctx.search_active and build_search_grid_chrome() or build_idle_grid_chrome()
 end
 
+-- ffxi: the look of the game's menus (ffxistyle.lua) puts its colors in place of the XIUI ones, and back.
+local ffxi = require('modules.satchel.ffxistyle')
+local xiui_look = nil
+local look_now = nil
+
+local function apply_look()
+    local on = ffxi.on()
+
+    if on == look_now then
+        return
+    end
+    look_now = on
+
+    if xiui_look == nil then
+        xiui_look = {
+            COLOR_SELECTED, COLOR_HOVER, COLOR_IDLE, COLOR_TEXT, TAB_GOLD, TAB_ACTIVE, COLOR_SLOT_BG,
+            COLOR_SLOT_LOCKED_BG, COLOR_QTY, COLOR_MISSING_ICON, COLOR_EMPTY_TEXT, COLOR_USED_TEXT, COLOR_GIL_TEXT,
+            COLOR_FULL,
+        }
+    end
+
+    local c = ffxi.C
+    local look = on and {
+        c.button_on, c.button_hover, c.button, c.white, c.gold, c.button_on, c.inner,
+        c.locked, c.white, c.gold, c.dim, c.dim, c.gold,
+        c.full,
+    } or xiui_look
+
+    COLOR_SELECTED, COLOR_HOVER, COLOR_IDLE, COLOR_TEXT, TAB_GOLD, TAB_ACTIVE, COLOR_SLOT_BG = unpack(look, 1, 7)
+    COLOR_SLOT_LOCKED_BG, COLOR_QTY, COLOR_MISSING_ICON, COLOR_EMPTY_TEXT, COLOR_USED_TEXT, COLOR_GIL_TEXT, COLOR_FULL =
+        unpack(look, 8, 14)
+    idle_grid_chrome, search_grid_chrome = nil, nil
+end
+
+ffxi.changed = apply_look
+
+-- Right after the Begin of a satchel window.
+function ui.draw_window_backdrop()
+    ffxi.Backdrop()
+end
+
 local function get_text_width(text, fallback)
     local width = imgui.CalcTextSize(text)
     if type(width) == 'number' then
@@ -442,6 +485,7 @@ function ui.pop_tab_button_style()
 end
 
 function ui.push_config_window_style()
+    apply_look()
     components.PushWindowStyle()
     -- Let the main window background show through grid/tab/footer child regions.
     imgui.PushStyleColor(ImGuiCol_ChildBg, { 0, 0, 0, 0 })
@@ -452,9 +496,11 @@ function ui.push_config_window_style()
     imgui.PushStyleColor(ImGuiCol_ScrollbarGrabActive, s.gold)
     imgui.PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 4.0)
     imgui.PushStyleVar(ImGuiStyleVar_GrabRounding, 4.0)
+    ffxi.Push()
 end
 
 function ui.pop_config_window_style()
+    ffxi.Pop()
     imgui.PopStyleVar(2)
     imgui.PopStyleColor(4)
     imgui.PopStyleColor(1)
@@ -843,7 +889,7 @@ function ui.render_left_tab_column(available_tabs, current_tab, format_tab_label
             imgui.PushStyleColor(ImGuiCol_Button, COLOR_SELECTED)
             imgui.PushStyleColor(ImGuiCol_ButtonHovered, COLOR_SELECTED)
             imgui.PushStyleColor(ImGuiCol_ButtonActive, COLOR_SELECTED)
-            imgui.PushStyleColor(ImGuiCol_Text, COLOR_TEXT)
+            imgui.PushStyleColor(ImGuiCol_Text, look_now and ffxi.C.pink or COLOR_TEXT)
         else
             imgui.PushStyleColor(ImGuiCol_Button, TRANSPARENT)
             imgui.PushStyleColor(ImGuiCol_ButtonHovered, COLOR_HOVER)
@@ -851,9 +897,22 @@ function ui.render_left_tab_column(available_tabs, current_tab, format_tab_label
             imgui.PushStyleColor(ImGuiCol_Text, COLOR_TEXT)
         end
 
+        local btn_top = imgui.GetCursorPosY()
         local clicked = imgui.Button(label .. ('##satchel_tab_%d'):format(container_id), _P1(tab_width, tab_height))
         if clicked and not is_dragging then
             clicked_tab = container_id
+        end
+
+        -- pad: L1/R1 picked a bag that is out of sight, so the list scrolls just enough to show it.
+        if is_selected and pad.tab_moved then
+            local scroll_y, view_h = imgui.GetScrollY(), imgui.GetWindowHeight()
+            if type(scroll_y) == 'number' and type(view_h) == 'number' and type(btn_top) == 'number' then
+                if btn_top < scroll_y then
+                    imgui.SetScrollHereY(0.0)
+                elseif btn_top + tab_height > scroll_y + view_h then
+                    imgui.SetScrollHereY(1.0)
+                end
+            end
         end
 
         local _, btn_min_y = imgui.GetItemRectMin()
@@ -866,6 +925,8 @@ function ui.render_left_tab_column(available_tabs, current_tab, format_tab_label
                 imgui.GetColorU32(get_invalid_tab_accent_color()),
                 1.5
             )
+        elseif is_selected and draw_list and look_now then
+            ffxi.Arrow(draw_list, btn_pos_x, btn_pos_y, tab_height)
         elseif is_selected and draw_list then
             draw_list:AddRectFilled(
                 _P1(btn_pos_x, btn_pos_y + 4), _P2(btn_pos_x + 3, btn_pos_y + tab_height - 4),
@@ -1178,6 +1239,13 @@ local function draw_slot(slot, index, key_prefix, ctx, layout)
         local slot_id = ('##satchel_slot_%s_%d'):format(tostring(key_prefix or 'all'), index)
         imgui.InvisibleButton(slot_id, { slot_size, slot_size })
         slot_hovered = is_dragging and imgui.IsItemHovered(DRAG_HOVER_FLAGS) or imgui.IsItemHovered()
+        -- pad
+        if ctx.pad_index then
+            slot_hovered = ctx.pad_index == index
+            if slot_hovered and pad.moved then
+                imgui.SetScrollHereY(0.5)
+            end
+        end
         min_x, min_y = imgui.GetItemRectMin()
         max_x, max_y = imgui.GetItemRectMax()
     end
@@ -1325,6 +1393,11 @@ local function draw_slot(slot, index, key_prefix, ctx, layout)
         end
     end
 
+    -- pad
+    if ctx.pad_index == index and draw_list and type(min_x) == 'number' then
+        pad.DrawCursor(draw_list, min_x, min_y, max_x, max_y)
+    end
+
     if drop_target_hovered and can_accept_drop then
         ctx.pending_drop_target = slot
     end
@@ -1333,7 +1406,7 @@ local function draw_slot(slot, index, key_prefix, ctx, layout)
         return
     end
 
-    if not locked and slot_hovered and slot.id and slot.id > 0 and ctx.render_item_detail_tooltip then
+    if not locked and slot_hovered and slot.id and slot.id > 0 and ctx.render_item_detail_tooltip and (not ctx.pad_index or pad.OverGrid()) then
         local ok, err = pcall(ctx.render_item_detail_tooltip, slot)
         if not ok and ashita and ashita.log and ashita.log.error then
             ashita.log.error(('[XIUI Satchel] tooltip error: %s'):format(tostring(err)))
@@ -1373,7 +1446,7 @@ local function handle_fast_grid_slot_interactions(slot, ctx, grid_hovered, grid_
         block_window_move = true
     end
 
-    if not locked and slot.id and slot.id > 0 and ctx.render_item_detail_tooltip and not ctx.grid_is_dragging then
+    if not locked and slot.id and slot.id > 0 and ctx.render_item_detail_tooltip and not ctx.grid_is_dragging and (not ctx.pad_index or pad.OverGrid()) then
         local ok, err = pcall(ctx.render_item_detail_tooltip, slot)
         if not ok and ashita and ashita.log and ashita.log.error then
             ashita.log.error(('[XIUI Satchel] tooltip error: %s'):format(tostring(err)))
@@ -1484,6 +1557,12 @@ function ui.render_slot_grid(slots, key_prefix, stat, ctx)
     local metrics = ui.compute_grid_metrics(ctx.settings, slot_count_for_metrics, scale, { layout_size = true })
     ctx.pending_drop_target = nil
 
+    -- pad: only the main window has ctx.pad_close.
+    ctx.pad_index = ctx.pad_close and pad.Walk(packed_count, metrics.columns) or nil
+    if ctx.pad_close and pad.active then
+        pad.Act(ctx.pad_index and packed[ctx.pad_index] or nil, ctx, ctx.pad_close)
+    end
+
     if ctx.centered then
         center_cursor_for_width(metrics.grid_width + metrics.scrollbar_w)
     end
@@ -1522,6 +1601,11 @@ function ui.render_slot_grid(slots, key_prefix, stat, ctx)
                 metrics.cell_gap,
                 packed_count
             )
+        end
+
+        -- pad
+        if ctx.pad_index then
+            grid_hovered, hovered_idx = true, ctx.pad_index
         end
 
         for i = 1, packed_count do

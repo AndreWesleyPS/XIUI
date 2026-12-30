@@ -105,6 +105,7 @@ local TextureManager = require('libs.texturemanager');
 local imtext = require('libs.imtext');
 local components = require('config.components');
 local satchelTooltipFonts = require('modules.satchel.tooltips');
+pcall(require, 'modules.skillbook'); -- skillbook: the bridge of the Skill Book add-on
 
 -- Flag to skip settings_update callback during internal saves
 local bInternalSave = false;
@@ -2207,6 +2208,7 @@ end);
 -- XInput controller state event (for crossbar mode - analog triggers)
 -- Note: This fires every frame, so we don't log it (too spammy)
 ashita.events.register('xinput_state', 'xinput_state_cb', function (e)
+    if satchelModule.HandlePadState then satchelModule.HandlePadState(e); end -- pad: L2 and R2
     hotbar.HandleXInputState(e);
 end);
 
@@ -2220,6 +2222,11 @@ end);
 ashita.events.register('xinput_button', 'xinput_button_cb', function (e)
     if DEBUG_RAW_INPUT then
         print(string.format('[XIUI RawInput] xinput_button: button=%d state=%d', e.button or -1, e.state or -1));
+    end
+    -- pad: the satchel by controller (modules/satchel/pad.lua).
+    if satchelModule.HandlePadButton and satchelModule.HandlePadButton(e) then
+        e.blocked = true;
+        return;
     end
     local shouldBlock = hotbar.HandleXInputButton(e);
     if shouldBlock then

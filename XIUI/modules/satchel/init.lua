@@ -1,6 +1,7 @@
 require('common')
 local imgui = require('imgui')
 local struct = require('struct')
+local ffi = require('ffi')
 local persistedWindow = require('libs.persisted_window')
 local drawing = require('libs.drawing')
 
@@ -18,6 +19,8 @@ local layoutstate = require('modules.satchel.layoutstate')
 local tooltips = require('modules.satchel.tooltips')
 local satchelfonts = require('modules.satchel.satchelfontcore')
 local searchlogic = require('modules.satchel.searchlogic')
+local pad = require('modules.satchel.pad') -- pad: the controller
+local equipment = require('modules.satchel.equipment') -- equipment: the equipment window (R2 + Create)
 
 local M = {}
 
@@ -266,7 +269,12 @@ local handle_sort_container
 local handle_alt_sort_container
 local handle_slip_sort_container
 
+-- pad: filled further down, where the moves between bags are.
+local pad_moves = {}
+
 local menus = contextmenu.create({
+    move_targets = function(slot) return pad_moves.targets(slot) end,
+    on_move = function(slot, container_id) pad_moves.move(slot, container_id) end,
     satchel = satchel,
     imgui = imgui,
     items = items,
@@ -600,6 +608,7 @@ local function sync_all_satchel_fonts(scale, startup)
 end
 
 local function begin_chrome_font(scale)
+    ui.draw_window_backdrop() -- ffxi: every satchel window calls this right after its Begin
     return satchelfonts.push_chrome_font(scale)
 end
 
@@ -1331,6 +1340,34 @@ local function handle_double_click_transfer(slot)
     end
 
     local move_commands = items.build_move_commands(slot, target_container_id, target_slot_index)
+    if move_commands and #move_commands > 0 then
+        queue_commands(move_commands)
+        invalidate_slot_cache()
+    end
+end
+
+-- pad: the bags that take this item now, and the move there (as dragging it onto the bag's name).
+function pad_moves.targets(slot)
+    local list = {}
+    if is_horizon_mode() then
+        return list
+    end
+    local _, _, stats = get_slot_data(false)
+    for _, container_id in ipairs(tab_order) do
+        if containerlogic.is_tab_available(container_id, stats) and can_drop_slot_to_container(slot, container_id, stats) then
+            list[#list + 1] = { id = container_id, label = containerlogic.format_tab_label(container_id) }
+        end
+    end
+    return list
+end
+
+function pad_moves.move(slot, container_id)
+    local _, _, stats = get_slot_data(false)
+    local index = can_drop_slot_to_container(slot, container_id, stats) and find_first_empty_slot_index(container_id)
+    if not index then
+        return
+    end
+    local move_commands = items.build_move_commands(slot, container_id, index)
     if move_commands and #move_commands > 0 then
         queue_commands(move_commands)
         invalidate_slot_cache()
@@ -2372,6 +2409,14 @@ function M.DrawWindow()
     end
 
     satchel.search.focus_seen = false
+    pad.Frame()
+
+    -- equipment: the equipment window (R2 + Create), drawn whether the satchel is open or not.
+    local equipment_ok, equipment_error = pcall(equipment.Draw)
+    if not equipment_ok then
+        equipment.Close()
+        print('[XIUI Equipment] ' .. tostring(equipment_error))
+    end
 
     sync_chrome_fonts(ui.get_global_scale())
 
@@ -2417,6 +2462,7 @@ function M.DrawWindow()
     if satchel.active_tab == nil or not tab_is_available(satchel.active_tab, display_tabs) then
         satchel.active_tab = resolve_default_active_tab(display_tabs)
     end
+    satchel.active_tab = pad.PickTab(display_tabs, satchel.active_tab)
     local display_tab = get_display_tab()
 
     local win_w, win_h, layout = compute_main_window_size(scale, show_slips_button, #display_tabs)
@@ -2485,6 +2531,7 @@ function M.DrawWindow()
         local sidebar_gap = layout.sidebar_gap
         local grid_h = layout.grid_h
         local grid_ctx = build_grid_context(true, main_search_index)
+        grid_ctx.pad_close = close_all_satchel_windows
 
         if #display_tabs == 0 then
             satchel.active_tab = nil
@@ -2570,6 +2617,12 @@ function M.DrawWindow()
         end
 
         render_context_menu()
+        -- pad
+        if pad.active then
+            local help_x, help_y = imgui.GetWindowPos()
+            local help_w, help_h = imgui.GetWindowSize()
+            pad.DrawHelp(help_x, help_y + help_h, help_w)
+        end
         end_chrome_font(chrome_pushed)
     end
     imgui.End()
@@ -2654,6 +2707,20 @@ function M.HandleXiuiCommand(command_args)
         return true
     end
 
+    -- equipment: /xiui satchel gear opens and closes the equipment window.
+    if #command_args >= 3 and (command_args[3] or '') == 'gear' then
+        equipment.Toggle()
+        return true
+    end
+
+    -- ffxi: /xiui satchel ffxi turns the look of the game's menus off and on.
+    if #command_args >= 3 and (command_args[3] or '') == 'ffxi' then
+        local on = require('modules.satchel.ffxistyle').toggle()
+        print('[XIUI Satchel] FFXI look: ' .. (on and 'on' or 'off'))
+        if type(SaveSettingsToDisk) == 'function' then pcall(SaveSettingsToDisk) end
+        return true
+    end
+
     if not is_module_enabled() then
         print_disabled_message()
         return true
@@ -2706,6 +2773,49 @@ function M.HandleKey(e)
     end
 end
 
+-- pad: L2 and R2, and every button. True when the game must not see it.
+local pad_api = {
+    visible = function() return satchel.visible[1] == true end,
+    toggle = toggle_satchel_command,
+    close = close_all_satchel_windows,
+}
+
+-- Tells the other addons (Journal, pulo) that the satchel or the equipment window has the controller: which of them
+-- gets a button first depends on the order they were loaded in. Said again while open, for one loaded later.
+local told, told_at = false, 0
+
+local function tell_open()
+    local open = satchel.visible[1] == true or equipment.visible[1] == true
+    local now = os.clock()
+
+    if open == told and (not open or now - told_at < 0.4) then return end
+
+    told, told_at = open, now
+    pcall(function()
+        AshitaCore:GetPluginManager():RaiseEvent('xiui_menu_open', open and '1' or '0', 1)
+    end)
+end
+
+function M.HandlePadState(e)
+    tell_open()
+    if e.state == nil then
+        return
+    end
+    local gamepad = ffi.cast('uint8_t*', e.state)
+    pad_api.left, pad_api.right = gamepad[6] > 30, gamepad[7] > 30
+end
+
+function M.HandlePadButton(e)
+    if not satchel.initialized or satchel.hidden or not is_module_enabled() then
+        return false
+    end
+    -- equipment: first, so that while it is open the buttons are its own.
+    if equipment.OnButton(e, pad_api) then
+        return true
+    end
+    return pad.OnButton(e, pad_api.left == true, pad_api)
+end
+
 function M.HandlePacketIn(e)
     if not is_module_enabled() then
         return
@@ -2717,6 +2827,7 @@ function M.HandlePacketIn(e)
         local ok, flag = pcall(struct.unpack, 'B', data, 0x80 + 1)
         if ok then set_mog_house(flag == 1) end
         close_all_satchel_windows()
+        equipment.Close()
         invalidate_slot_cache()
         altcache.invalidate()
     elseif id == 0x01E or id == 0x01F or id == 0x020 then

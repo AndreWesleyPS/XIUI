@@ -2830,6 +2830,7 @@ local function create_item_logic(ctx)
             imgui.PushStyleColor(ImGuiCol_BorderShadow, tooltip_border)
             border_colors_pushed = 2
         end
+        require('modules.satchel.pad').PlaceBySlot() -- pad: beside the slot, not at the mouse
         imgui.BeginTooltip()
         local font_pushed = tooltips.push_tooltip_font()
         local ok_render, render_err = pcall(function()

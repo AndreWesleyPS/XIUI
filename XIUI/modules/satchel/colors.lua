@@ -26,7 +26,13 @@ local function get_table()
     return nil
 end
 
+local ffxi = require('modules.satchel.ffxistyle') -- ffxi: the look of the game's menus
+
 local function get_argb(key)
+    if ffxi.ARGB[key] and ffxi.on() then
+        return ffxi.ARGB[key]
+    end
+
     local colors = get_table()
     if colors and colors[key] then
         return colors[key]

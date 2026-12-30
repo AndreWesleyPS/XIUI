@@ -15,6 +15,10 @@ controller on XI on Anything. All the rest is XIUI, by tirem and its contributor
   DualSense work on XI on Anything, R1 no longer cycles palettes, and an item already in the treasure pool is not
   announced again.
 
+<img src="docs/screenshots/equipment.jpg" alt="The equipment window: the character in the middle and the gear around" width="800">
+
+<img src="docs/screenshots/satchel.jpg" alt="The satchel with the look of the menus of the game" width="560">
+
 The equipment window and the gear sets follow ideas and requests of [XI:HQ](https://github.com/NaturalGhast/xihq) by
 NaturalGhast, and the character picture follows [xi-model-viewer](https://github.com/vekien/xi-model-viewer) by vekien,
 both GPL-3.0.
